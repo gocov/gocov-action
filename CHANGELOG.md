@@ -3,6 +3,10 @@
 ## 1.43.0
 
 - Pin gocov CLI v0.40.0 (was v0.39.0).
+- With fail-on-gate on, an OIDC upload the server refuses now counts as an
+  upload that failed, where it passed: its gate went unchecked.
+  fail-on-error decides whether that fails the job or warns; a fork pull
+  request's tokenless upload still never fails it.
 
 ## 1.42.0
 
