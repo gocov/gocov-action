@@ -105,14 +105,14 @@ the fork's job like any other.
 
 | Input           | Required | Default                 | Description |
 |-----------------|----------|-------------------------|-------------|
-| `files`         | yes      | —                       | Coverage profile(s) to upload. Comma-separated, globs allowed (`coverage.out`, `cover/*.out`). |
+| `files`         | yes      | —                       | Coverage profile(s) to upload. Comma-separated, globs allowed (`coverage.out`, `cover/*.out`). Several files are sent as one upload and merged into one report, where a line any of them covers is covered, so they must share a format; upload reports of different formats in separate steps, each with its own `part`. |
 | `token`         | no       | —                       | gocov upload token, from a `GOCOV_TOKEN` secret. Leave it unset to upload via [OIDC](#uploading-without-a-token-oidc) (grant `id-token: write`) on your own builds; fork `pull_request` runs upload [tokenless](#pull-requests-from-forks). |
 | `part`          | no       | —                       | Label for this upload when coverage is split across jobs; the server merges parts for the same commit — see [Several jobs per commit](#several-jobs-per-commit-part). |
 | `ignore`        | no       | —                       | Glob patterns for files to leave out of the report (`cmd/preview/**,*_mock.go`), on top of the repo's own settings — see [Ignoring files](#ignoring-files-ignore). |
 | `server`        | no       | `https://app.gocov.dev` | gocov server URL; override when self-hosting. |
 | `fail-on-error` | no       | `true`                  | Fail the workflow when install/upload fails. Set `false` to only warn. We default to honest failures — flip this if you'd rather never block CI on coverage upload. |
 | `fail-on-gate`  | no       | `false`                 | Fail the workflow, with exit status 3, when the commit fails its [coverage gate](https://docs.gocov.dev/coverage-gate/). Independent of `fail-on-error` — see [Failing the job on the gate](#failing-the-job-on-the-gate-fail-on-gate). |
-| `version`       | no       | pinned per release      | gocov CLI version to download ([gocov/gocov release tag](https://github.com/gocov/gocov/releases)). Each action release pins the CLI version it was tested against; everything in this README assumes that default, and an older release may not support every input or OIDC. |
+| `version`       | no       | pinned per release      | gocov CLI version to download ([gocov/gocov release tag](https://github.com/gocov/gocov/releases)). Each action release pins the CLI version it was tested against; everything in this README assumes that default, and an older release may not support every input or OIDC. A CLI older than v0.42.0 uploads several `files` one at a time, so only the last one counts, and the action warns about it. |
 
 Linux, macOS and Windows runners are supported, on amd64 and arm64. The
 CLI binary is downloaded only from `github.com/gocov/gocov/releases` and
@@ -235,10 +235,11 @@ always on the gate:
 ```
 
 The job then fails with exit status 3, after the `gate:` line that says why.
-With several files in one step, the last upload that landed decides. When a
-commit's coverage arrives in [parts](#several-jobs-per-commit-part), the gate
-is judged as each part arrives and can fail until the last one lands, so set
-`fail-on-gate` only on a job that uploads after the others. A `version` older
+Several files in one step are one upload, and the gate judges their merged
+report. When a commit's coverage arrives in
+[parts](#several-jobs-per-commit-part), the gate is judged as each part
+arrives and can fail until the last one lands, so set `fail-on-gate` only on
+a job that uploads after the others. A `version` older
 than v0.38.0 exits 1 for a failed gate, as for a failed upload, so there
 `fail-on-error: false` would let the gate pass too.
 
