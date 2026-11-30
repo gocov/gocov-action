@@ -15,8 +15,10 @@ defaults:
     shell: bash
 
 jobs:
+  # Pinned rather than ubuntu-latest, as in gocov, so the runner image
+  # changes in a PR, not under a release.
   lint:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - run: shellcheck install.sh upload.sh scripts/check-pins.sh test/upload_test.sh
@@ -48,6 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Not pinned: `e2e (ubuntu-latest)` and co. are required checks; renaming one blocks every PR.
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
