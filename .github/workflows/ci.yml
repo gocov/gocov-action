@@ -47,11 +47,18 @@ jobs:
   # gocov's release requires before it auto-merges a bump PR. Upload steps
   # are skipped on forks, where the GOCOV_TOKEN secret isn't available.
   e2e:
+    name: e2e (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
-        # Not pinned: `e2e (ubuntu-latest)` and co. are required checks; renaming one blocks every PR.
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+        # Named for the platform, not the image. The names are required
+        # checks here and in gocov's release, where a renamed one blocks
+        # every PR; this way a newer image is a one-line change to `os`.
+        include:
+          - { name: linux-amd64, os: ubuntu-26.04 }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
+          - { name: macos-arm64, os: macos-26 }
+          - { name: windows-amd64, os: windows-2025 }
     runs-on: ${{ matrix.os }}
     env:
       # secrets isn't available in step-level `if`, so surface the check here.
@@ -74,5 +81,5 @@ jobs:
         uses: ./
         with:
           files: selftest/coverage.out
-          part: ${{ matrix.os }}
+          part: ${{ matrix.name }}
           token: ${{ secrets.GOCOV_TOKEN }}

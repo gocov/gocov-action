@@ -1,0 +1,7 @@
+# actionlint (the workflow lint in ci.yml's lint job).
+self-hosted-runner:
+  # Not self-hosted: actionlint's bundled list of GitHub's runners predates
+  # ubuntu-26.04, which ci.yml's e2e job pins. Drop this once actionlint
+  # knows the label.
+  labels:
+    - ubuntu-26.04
