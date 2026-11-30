@@ -66,11 +66,13 @@ jobs:
         working-directory: selftest
         run: go test -coverprofile=coverage.out ./...
 
-      # TODO: add `part: ${{ matrix.os }}` once the pinned CLI supports
-      # multi-part uploads (gocov/gocov PR#25); v0.8.3 doesn't yet.
+      # Each runner uploads the same selftest profile as its own part, which
+      # exercises the `part` input on every OS; the server merges the four
+      # into the commit's report (without parts they replaced one another).
       - name: Upload with the action
         if: ${{ env.HAVE_GOCOV_TOKEN == 'true' }}
         uses: ./
         with:
           files: selftest/coverage.out
+          part: ${{ matrix.os }}
           token: ${{ secrets.GOCOV_TOKEN }}
