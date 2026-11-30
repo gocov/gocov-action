@@ -27,7 +27,9 @@ fail() {
 #     $ACTIONS_ID_TOKEN_REQUEST_TOKEN — both, or neither. The CLI mints a
 #     signed identity token the server verifies. This is a normal upload: it
 #     honours fail-on-error, because the CLI already exits 0 on a clean OIDC
-#     refusal, so a non-zero exit here is a real error worth surfacing.
+#     refusal, so a non-zero exit here is a real error worth surfacing. Under
+#     -fail-on-gate the CLI exits 4 on that refusal instead: the gate went
+#     unchecked, which is then an upload that failed like any other.
 #   - Tokenless: a fork pull_request has no secret and no id-token, so the
 #     CLI sends the workflow run's identity for the server to verify through
 #     the repo's gocov GitHub App installation. A fork contributor's build
@@ -82,7 +84,8 @@ args=()
 failures=0
 # Every file of one step goes to the same part and re-uploading a part
 # replaces it, so the last upload that landed holds the commit's current
-# gate verdict: exit 0 clears the flag, exit 3 sets it.
+# gate verdict: exit 0 clears the flag, exit 3 sets it, and any other exit
+# leaves it alone.
 gate_failed=0
 for f in "${files[@]}"; do
   echo "uploading $f"
@@ -96,9 +99,9 @@ for f in "${files[@]}"; do
     *)
       if [ "$tokenless" = "1" ]; then
         # A fork contributor's build must never break over coverage: a CLI
-        # new enough to know tokenless mode already exits 0 on refusal, and
-        # an older `version` pin exits 1 with "upload token required" —
-        # swallow that too.
+        # new enough to know tokenless mode already exits 0 on refusal, or
+        # 4 under -fail-on-gate, and an older `version` pin exits 1 with
+        # "upload token required" — swallow them all.
         echo "::notice title=gocov::tokenless upload of $f did not land — see the log above"
       else
         # Token and OIDC uploads both honour fail-on-error via this accounting.

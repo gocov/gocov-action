@@ -181,6 +181,27 @@ run 3 "failed gate wins over a failed upload, which is warned about"
 has "::warning title=gocov::1 of 2 upload(s) failed"
 has "coverage gate failed"
 
+# Under -fail-on-gate the CLI exits 4 for a secret-less upload that did not
+# land. It is an upload that failed: fail-on-error decides, a fork's
+# tokenless build stays soft, and an earlier failed gate is not cleared.
+reset
+export ACTIONS_ID_TOKEN_REQUEST_TOKEN=t ACTIONS_ID_TOKEN_REQUEST_URL=u GITHUB_EVENT_NAME=push \
+  GOCOV_FAIL_ON_GATE=true FAKE_GOCOV_EXIT=4
+run 1 "unchecked gate on an OIDC upload fails the build (fail-on-error=true)"
+has "1 of 1 upload(s) failed"
+lacks "coverage gate failed"
+
+reset
+export GITHUB_EVENT_NAME=pull_request GOCOV_FAIL_ON_GATE=true FAKE_GOCOV_EXIT=4
+run 0 "unchecked gate on a fork tokenless upload never fails the build"
+has "did not land"
+
+reset
+export ACTIONS_ID_TOKEN_REQUEST_TOKEN=t ACTIONS_ID_TOKEN_REQUEST_URL=u GITHUB_EVENT_NAME=push \
+  GOCOV_FAIL_ON_GATE=true CASE_FILES=a.out,b.out FAKE_GOCOV_EXIT_a_out=3 FAKE_GOCOV_EXIT_b_out=4
+run 3 "an upload that did not land does not clear an earlier failed gate"
+has "coverage gate failed"
+
 if [ "$fails" -ne 0 ]; then
   echo "$fails assertion(s) failed"
   exit 1
