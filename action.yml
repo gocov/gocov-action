@@ -27,7 +27,8 @@ inputs:
       the upload goes via OIDC (a signed identity token the server verifies)
       on your own push and same-repo PR builds; on fork pull_request runs the
       empty secret goes tokenless, verified through the repo's gocov GitHub
-      App installation. Neither fails the build when it is refused.
+      App installation. Neither fails the build when it is refused, except
+      an OIDC upload under fail-on-gate, whose gate then went unchecked.
     required: false
     default: ""
   part:

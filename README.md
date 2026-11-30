@@ -60,7 +60,8 @@ registered on gocov and connected through the
 posts the PR comment and check run. The repository itself needs no setup: its
 first OIDC upload registers it. OIDC replaces only the upload token;
 publishing still goes through that App identity, so the reported status is
-**not** marked unverified. A rejected OIDC upload logs the reason and exits 0.
+**not** marked unverified. A rejected OIDC upload logs the reason and exits 0,
+unless [`fail-on-gate`](#failing-the-job-on-the-gate-fail-on-gate) is on.
 Full details:
 [uploading without a token](https://docs.gocov.dev/github-actions/#uploading-without-a-token).
 
@@ -240,6 +241,12 @@ is judged as each part arrives and can fail until the last one lands, so set
 `fail-on-gate` only on a job that uploads after the others. A `version` older
 than v0.38.0 exits 1 for a failed gate, as for a failed upload, so there
 `fail-on-error: false` would let the gate pass too.
+
+With `fail-on-gate` on, a gate that could not be checked is not a pass. A
+refused OIDC upload, which otherwise exits 0, then counts as an upload that
+failed, and `fail-on-error` decides whether that fails the job or warns. A
+fork PR's tokenless upload that is refused still never fails the job. This
+needs gocov CLI v0.40.0 or newer.
 
 ## Self-hosting
 
