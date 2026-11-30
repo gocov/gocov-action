@@ -189,6 +189,13 @@ no `part` land in a single `default` bucket, so single-job setups are
 unchanged. Parts are merged as they arrive, so until the last one lands the
 total can read low. Details: [parts](https://docs.gocov.dev/parts/).
 
+A job that runs only when its paths change (`on: push: paths:`, or a
+paths-filter step) uploads nothing for the commits it skips, and their total
+leaves its part out. List that part under **Carried parts** in the
+repository's gocov settings, and those commits take it from the last upload
+that measured it instead — see
+[Carrying a part forward](https://docs.gocov.dev/parts/#carrying-a-part-forward).
+
 ## Ignoring files (`ignore`)
 
 Keep generated code, mocks or dev tooling out of the number without touching
