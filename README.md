@@ -96,6 +96,9 @@ A tokenless upload never fails the build: if it's refused (App not
 installed, private repo, verification failed), the job logs the reason and
 carries on green. Details and limits:
 [fork PRs without a token](https://docs.gocov.dev/pull-requests/#fork-prs-without-a-token).
+The one exception is [`fail-on-gate`](#failing-the-job-on-the-gate-fail-on-gate):
+a failed gate is a verdict on the coverage, not an upload problem, so it fails
+the fork's job like any other.
 
 ## Inputs
 
@@ -107,6 +110,7 @@ carries on green. Details and limits:
 | `ignore`        | no       | —                       | Glob patterns for files to leave out of the report (`cmd/preview/**,*_mock.go`), on top of the repo's own settings — see [Ignoring files](#ignoring-files-ignore). |
 | `server`        | no       | `https://app.gocov.dev` | gocov server URL; override when self-hosting. |
 | `fail-on-error` | no       | `true`                  | Fail the workflow when install/upload fails. Set `false` to only warn. We default to honest failures — flip this if you'd rather never block CI on coverage upload. |
+| `fail-on-gate`  | no       | `false`                 | Fail the workflow, with exit status 3, when the commit fails its [coverage gate](https://docs.gocov.dev/coverage-gate/). Independent of `fail-on-error` — see [Failing the job on the gate](#failing-the-job-on-the-gate-fail-on-gate). |
 | `version`       | no       | pinned per release      | gocov CLI version to download ([gocov/gocov release tag](https://github.com/gocov/gocov/releases)). Each action release pins the CLI version it was tested against; everything in this README assumes that default, and an older release may not support every input or OIDC. |
 
 Linux, macOS and Windows runners are supported, on amd64 and arm64. The
@@ -204,6 +208,31 @@ Patterns are globs in the `.gitignore` spirit, matched against the paths in
 the report (for Go profiles the module path is stripped first). They add to
 whatever the repository's **Ignored files** setting already lists. Syntax and
 details: [Ignoring files](https://docs.gocov.dev/ignoring-files/).
+
+## Failing the job on the gate (`fail-on-gate`)
+
+By default a failed [coverage gate](https://docs.gocov.dev/coverage-gate/)
+is only reported: in the log and, for a connected workspace, in the commit
+status, check run and PR comment. The job itself stays green. Set
+`fail-on-gate: true` to fail the job too. It is independent of
+`fail-on-error`, so the two together never block CI on upload plumbing but
+always on the gate:
+
+```yaml
+- uses: gocov/gocov-action@v1
+  with:
+    files: coverage.out
+    fail-on-error: false   # a failed upload only warns
+    fail-on-gate: true     # a failed gate fails the job
+```
+
+The job then fails with exit status 3, after the `gate:` line that says why.
+With several files in one step, the last upload that landed decides. When a
+commit's coverage arrives in [parts](#several-jobs-per-commit-part), the gate
+is judged as each part arrives and can fail until the last one lands, so set
+`fail-on-gate` only on a job that uploads after the others. A `version` older
+than v0.38.0 exits 1 for a failed gate, as for a failed upload, so there
+`fail-on-error: false` would let the gate pass too.
 
 ## Self-hosting
 

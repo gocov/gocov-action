@@ -75,19 +75,42 @@ args=()
 # One -ignore carries the whole list: the CLI splits on commas and
 # newlines, so a multi-line YAML input arrives intact.
 [ -n "${GOCOV_INPUT_IGNORE:-}" ] && args+=(-ignore "$GOCOV_INPUT_IGNORE")
+# With -fail-on-gate the CLI exits 3, not 1, when the upload landed but the
+# commit failed its gate, so the gate can stay hard while plumbing is soft.
+[ "${GOCOV_FAIL_ON_GATE:-}" = "true" ] && args+=(-fail-on-gate)
 
 failures=0
+# Every file of one step goes to the same part and re-uploading a part
+# replaces it, so the last upload that landed holds the commit's current
+# gate verdict: exit 0 clears the flag, exit 3 sets it.
+gate_failed=0
 for f in "${files[@]}"; do
   echo "uploading $f"
-  if [ "$tokenless" = "1" ]; then
-    # A fork contributor's build must never break: a CLI new enough to know
-    # tokenless mode already exits 0 on refusal, and an older `version` pin
-    # exits 1 with "upload token required" — swallow that too.
-    gocov upload ${args[@]+"${args[@]}"} "$f" ||
-      echo "::notice title=gocov::tokenless upload of $f did not land — see the log above"
-  else
-    # Token and OIDC uploads both honour fail-on-error via this accounting.
-    gocov upload ${args[@]+"${args[@]}"} "$f" || failures=$((failures + 1))
-  fi
+  rc=0
+  gocov upload ${args[@]+"${args[@]}"} "$f" || rc=$?
+  case $rc in
+    0) gate_failed=0 ;;
+    # A failed gate is not coverage plumbing, so it fails the job even on
+    # the tokenless fork path.
+    3) gate_failed=1 ;;
+    *)
+      if [ "$tokenless" = "1" ]; then
+        # A fork contributor's build must never break over coverage: a CLI
+        # new enough to know tokenless mode already exits 0 on refusal, and
+        # an older `version` pin exits 1 with "upload token required" —
+        # swallow that too.
+        echo "::notice title=gocov::tokenless upload of $f did not land — see the log above"
+      else
+        # Token and OIDC uploads both honour fail-on-error via this accounting.
+        failures=$((failures + 1))
+      fi
+      ;;
+  esac
 done
+if [ "$gate_failed" = "1" ]; then
+  # Not through fail(): fail-on-error covers the upload, not the gate.
+  [ "$failures" -eq 0 ] || echo "::warning title=gocov::$failures of ${#files[@]} upload(s) failed"
+  echo "::error title=gocov::coverage gate failed — see the gate: line above for why"
+  exit 3
+fi
 [ "$failures" -eq 0 ] || fail "$failures of ${#files[@]} upload(s) failed"

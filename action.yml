@@ -27,7 +27,7 @@ inputs:
       the upload goes via OIDC (a signed identity token the server verifies)
       on your own push and same-repo PR builds; on fork pull_request runs the
       empty secret goes tokenless, verified through the repo's gocov GitHub
-      App installation. Neither ever fails the build.
+      App installation. Neither fails the build when it is refused.
     required: false
     default: ""
   part:
@@ -54,6 +54,13 @@ inputs:
       "false" to emit a warning instead.
     required: false
     default: "true"
+  fail-on-gate:
+    description: >-
+      Fail the workflow when the commit fails its coverage gate. Independent
+      of fail-on-error: with that "false" a failed upload only warns, but a
+      failed gate still fails the job.
+    required: false
+    default: "false"
   version:
     description: >-
       gocov CLI version to download, as a gocov/gocov release tag. The
@@ -86,6 +93,7 @@ runs:
         # upload.sh turns it into -ignore only when it is set.
         GOCOV_INPUT_IGNORE: ${{ inputs.ignore }}
         GOCOV_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
+        GOCOV_FAIL_ON_GATE: ${{ inputs.fail-on-gate }}
         # Marks uploads as coming from the action (vs the bare CLI) so the
         # upload page's provenance shows "Action". Honored by gocov CLI
         # v0.11.0+; older CLIs ignore it.
