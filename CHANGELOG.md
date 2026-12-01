@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.45.0
+
+- Pin gocov CLI v0.42.0 (was v0.41.0).
+
 ## 1.44.0
 
 - Pin gocov CLI v0.41.0 (was v0.40.0).
