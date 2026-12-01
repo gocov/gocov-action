@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Unit tests for upload.sh's auth, soft-mode and gate logic. A stub `gocov`
-# on PATH stands in for the CLI, its exit code driven by $FAKE_GOCOV_EXIT, so
-# the cases exercise which credential path upload.sh picks and whether a
-# failure fails the build. Run: bash test/upload_test.sh
+# on PATH stands in for the CLI, its exit code driven by $FAKE_GOCOV_EXIT and
+# its `gocov version` by $FAKE_GOCOV_VERSION, so the cases exercise which
+# credential path upload.sh picks, whether several files go in one call or
+# one per file, and whether a failure fails the build.
+# Run: bash test/upload_test.sh
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 UPLOAD="$PWD/upload.sh"
@@ -12,12 +14,18 @@ trap 'rm -rf "$scratch"' EXIT
 
 bin="$scratch/bin"
 mkdir -p "$bin"
-# Records the call (with the token it saw in the environment) and exits with
-# the code the case asked for: $FAKE_GOCOV_EXIT_<file> for that file (a.out
-# reads FAKE_GOCOV_EXIT_a_out), else $FAKE_GOCOV_EXIT, so multi-file cases
-# can fail one upload and not the other.
+# `gocov version` prints "gocov $FAKE_GOCOV_VERSION", or fails when that is
+# "fail". Any other call is recorded (with the token it saw in the
+# environment) and exits with the code the case asked for:
+# $FAKE_GOCOV_EXIT_<last arg> (a.out reads FAKE_GOCOV_EXIT_a_out), else
+# $FAKE_GOCOV_EXIT, so per-file cases can fail one upload and not the other.
 cat >"$bin/gocov" <<'FAKE'
 #!/usr/bin/env bash
+if [ "$1" = version ]; then
+  [ "$FAKE_GOCOV_VERSION" != fail ] || exit 1
+  echo "gocov $FAKE_GOCOV_VERSION"
+  exit 0
+fi
 echo "GOCOV_CALLED token=${GOCOV_TOKEN:-<none>} args=$*"
 file="${*: -1}"
 var="FAKE_GOCOV_EXIT_${file//[^A-Za-z0-9]/_}"
@@ -31,13 +39,15 @@ OUT=""
 
 # reset clears every input upload.sh reads, then sets the ones the action
 # always provides, at their defaults. Each case sets the rest before calling
-# run; CASE_FILES overrides the files input, which is otherwise cov.out.
+# run; CASE_FILES overrides the files input, which is otherwise cov.out. The
+# stub CLI is the pinned v0.41.0, which takes one file per call, unless a
+# case sets FAKE_GOCOV_VERSION.
 reset() {
   unset GOCOV_TOKEN GITHUB_EVENT_NAME FAKE_GOCOV_EXIT GOCOV_SKIP_UPLOAD \
     ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL GOCOV_INPUT_IGNORE \
     CASE_FILES FAKE_GOCOV_EXIT_a_out FAKE_GOCOV_EXIT_b_out
   export GOCOV_FAIL_ON_ERROR=true GOCOV_FAIL_ON_GATE=false \
-    GOCOV_SERVER=https://gocov.example GOCOV_PART=
+    GOCOV_SERVER=https://gocov.example GOCOV_PART='' FAKE_GOCOV_VERSION=v0.41.0
 }
 
 run() { # run <expected-exit> <description>
@@ -54,6 +64,11 @@ run() { # run <expected-exit> <description>
 }
 
 has() { grep -qF -- "$1" <<<"$OUT" || { echo "  FAIL: output missing '$1'"; fails=$((fails + 1)); }; }
+calls() { # calls <n>: the stub CLI ran exactly n uploads
+  local got
+  got=$(grep -c '^GOCOV_CALLED' <<<"$OUT")
+  [ "$got" = "$1" ] || { echo "  FAIL: $got upload call(s), want $1"; fails=$((fails + 1)); }
+}
 lacks() { ! grep -qF -- "$1" <<<"$OUT" || { echo "  FAIL: output should not contain '$1'"; fails=$((fails + 1)); }; }
 
 reset
@@ -160,7 +175,8 @@ run 3 "failed gate fails a fork tokenless build too"
 has "coverage gate failed"
 lacks "did not land"
 
-# The last upload that landed decides: the part it replaced holds the verdict.
+# Several files, CLI older than v0.42.0: one upload per file, as before, so
+# the last upload that landed decides: the part it replaced holds the verdict.
 reset
 export GOCOV_TOKEN=secret GOCOV_FAIL_ON_GATE=true CASE_FILES=a.out,b.out \
   FAKE_GOCOV_EXIT_a_out=3 FAKE_GOCOV_EXIT_b_out=0
@@ -201,6 +217,95 @@ export ACTIONS_ID_TOKEN_REQUEST_TOKEN=t ACTIONS_ID_TOKEN_REQUEST_URL=u GITHUB_EV
   GOCOV_FAIL_ON_GATE=true CASE_FILES=a.out,b.out FAKE_GOCOV_EXIT_a_out=3 FAKE_GOCOV_EXIT_b_out=4
 run 3 "an upload that did not land does not clear an earlier failed gate"
 has "coverage gate failed"
+
+# Several files, CLI older than v0.42.0: one call per file, after one
+# warning that only the last file counts.
+reset
+export GOCOV_TOKEN=secret CASE_FILES=a.out,b.out GOCOV_PART=backend
+run 0 "old CLI uploads several files one at a time, with a warning"
+calls 2
+has "GOCOV_CALLED token=secret args=upload -part backend a.out"
+has "GOCOV_CALLED token=secret args=upload -part backend b.out"
+has "::warning title=gocov::gocov v0.41.0 uploads one file at a time"
+has "only the last one counts"
+lacks "as one report:"
+
+# A CLI that cannot answer `version` is treated as old: per file works with all.
+reset
+export GOCOV_TOKEN=secret CASE_FILES=a.out,b.out FAKE_GOCOV_VERSION=fail
+run 0 "a CLI without a version answer uploads one file at a time"
+calls 2
+has "::warning title=gocov::this gocov CLI uploads one file at a time"
+
+# Several files, CLI v0.42.0 or newer (or a dev build): one call, flags first,
+# every file in its args.
+for v in v0.42.0 v1.0.0 dev; do
+  reset
+  export GOCOV_TOKEN=secret CASE_FILES=a.out,b.out FAKE_GOCOV_VERSION=$v \
+    GOCOV_PART=backend GOCOV_FAIL_ON_GATE=true GOCOV_INPUT_IGNORE='gen/**'
+  run 0 "CLI $v uploads several files in one call"
+  calls 1
+  has "uploading 2 files as one report: a.out b.out"
+  has "GOCOV_CALLED token=secret args=upload -part backend -ignore gen/** -fail-on-gate a.out b.out"
+  lacks "one file at a time"
+done
+
+reset
+export GOCOV_TOKEN=secret CASE_FILES='*.out' FAKE_GOCOV_VERSION=v0.42.0
+run 0 "a glob's matches all go in the one call"
+calls 1
+has "args=upload a.out b.out cov.out"
+
+# One file: the CLI version changes nothing, and there is no warning.
+for v in v0.41.0 v0.42.0 dev fail; do
+  reset
+  export GOCOV_TOKEN=secret FAKE_GOCOV_VERSION=$v
+  run 0 "one file with CLI $v is uploaded as before"
+  calls 1
+  has "uploading cov.out"
+  has "args=upload cov.out"
+  lacks "as one report"
+  lacks "::warning"
+done
+
+reset
+export GOCOV_TOKEN=secret CASE_FILES=a.out,b.out FAKE_GOCOV_VERSION=v0.42.0 \
+  GOCOV_FAIL_ON_GATE=true FAKE_GOCOV_EXIT=3 GOCOV_FAIL_ON_ERROR=false
+run 3 "new CLI: a failed gate fails with exit 3 even when fail-on-error=false"
+calls 1
+has "::error title=gocov::coverage gate failed"
+
+reset
+export GOCOV_TOKEN=secret CASE_FILES=a.out,b.out FAKE_GOCOV_VERSION=v0.42.0 FAKE_GOCOV_EXIT=1
+run 1 "new CLI: a failed upload fails the build (fail-on-error=true)"
+calls 1
+has "::error title=gocov::upload of 2 files failed"
+
+reset
+export GOCOV_TOKEN=secret CASE_FILES=a.out,b.out FAKE_GOCOV_VERSION=v0.42.0 FAKE_GOCOV_EXIT=1 \
+  GOCOV_FAIL_ON_ERROR=false
+run 0 "new CLI: a failed upload warns when fail-on-error=false"
+has "::warning title=gocov::upload of 2 files failed"
+
+reset
+export ACTIONS_ID_TOKEN_REQUEST_TOKEN=t ACTIONS_ID_TOKEN_REQUEST_URL=u GITHUB_EVENT_NAME=push \
+  CASE_FILES=a.out,b.out FAKE_GOCOV_VERSION=v0.42.0 GOCOV_FAIL_ON_GATE=true FAKE_GOCOV_EXIT=4
+run 1 "new CLI: unchecked gate on an OIDC upload fails the build (fail-on-error=true)"
+has "upload of 2 files failed"
+lacks "coverage gate failed"
+
+reset
+export GITHUB_EVENT_NAME=pull_request CASE_FILES=a.out,b.out FAKE_GOCOV_VERSION=v0.42.0 FAKE_GOCOV_EXIT=1
+run 0 "new CLI: fork tokenless failure never fails the build"
+calls 1
+has "::notice title=gocov::tokenless upload of 2 files did not land"
+
+reset
+export GITHUB_EVENT_NAME=pull_request CASE_FILES=a.out,b.out FAKE_GOCOV_VERSION=v0.42.0 \
+  GOCOV_FAIL_ON_GATE=true FAKE_GOCOV_EXIT=3
+run 3 "new CLI: failed gate fails a fork tokenless build too"
+has "coverage gate failed"
+lacks "did not land"
 
 if [ "$fails" -ne 0 ]; then
   echo "$fails assertion(s) failed"

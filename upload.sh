@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Expands the comma-separated globs in $GOCOV_FILES and runs `gocov upload`
-# for each match. The token and server reach the CLI via $GOCOV_TOKEN and
-# $GOCOV_SERVER (never argv, so they cannot leak through process listings);
-# repo/commit/branch/PR are auto-detected by the CLI from the GitHub
-# Actions environment.
+# Expands the comma-separated globs in $GOCOV_FILES and uploads the matches.
+# Several files go to `gocov upload` in one call, which the server merges
+# into one report; a CLI older than v0.42.0 takes one file per call, so
+# with one of those each file is uploaded on its own and, all landing in
+# the same part, only the last one counts (upload.sh warns about it). The
+# token and server reach the CLI via $GOCOV_TOKEN and $GOCOV_SERVER (never
+# argv, so they cannot leak through process listings); repo/commit/branch/
+# PR are auto-detected by the CLI from the GitHub Actions environment.
 set -eo pipefail
 
 if [ "${GOCOV_SKIP_UPLOAD:-}" = "1" ]; then
@@ -81,11 +84,56 @@ args=()
 # commit failed its gate, so the gate can stay hard while plumbing is soft.
 [ "${GOCOV_FAIL_ON_GATE:-}" = "true" ] && args+=(-fail-on-gate)
 
+# cli_takes_many_files succeeds when the CLI whose `gocov version` output
+# is $1 uploads several files in one call, merged into one report: gocov
+# v0.42.0 and newer. An older CLI exits 1 with a usage error when given more
+# than one. The output reads "gocov vX.Y.Z"; anything else that does not
+# parse that way (a development build prints "gocov dev") counts as new.
+# No output at all, a CLI that could not answer, counts as old, since one
+# file per call works with every release.
+cli_takes_many_files() {
+  [ -n "$1" ] || return 1
+  if [[ $1 =~ ^gocov\ v([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+    [ "${BASH_REMATCH[1]}" -gt 0 ] || [ "${BASH_REMATCH[2]}" -ge 42 ]
+    return
+  fi
+  return 0
+}
+
+if [ ${#files[@]} -gt 1 ]; then
+  cli_version=$(gocov version 2>/dev/null | head -n 1) || true
+  if cli_takes_many_files "$cli_version"; then
+    echo "uploading ${#files[@]} files as one report: ${files[*]}"
+    rc=0
+    gocov upload ${args[@]+"${args[@]}"} "${files[@]}" || rc=$?
+    case $rc in
+      0) exit 0 ;;
+      # A failed gate is not coverage plumbing, so it fails the job even on
+      # the tokenless fork path, and fail-on-error does not soften it.
+      3)
+        echo "::error title=gocov::coverage gate failed — see the gate: line above for why"
+        exit 3
+        ;;
+      *)
+        if [ "$tokenless" = "1" ]; then
+          # As in the loop below: a fork contributor's build never breaks
+          # over coverage.
+          echo "::notice title=gocov::tokenless upload of ${#files[@]} files did not land — see the log above"
+          exit 0
+        fi
+        fail "upload of ${#files[@]} files failed"
+        ;;
+    esac
+  fi
+  echo "::warning title=gocov::${cli_version:-this gocov CLI} uploads one file at a time, so the files of this step replace one another and only the last one counts. To send them as one report, use gocov CLI v0.42.0 or newer (an action release that defaults to it, or set 'version'), or give each file its own step with its own 'part'."
+fi
+
 failures=0
-# Every file of one step goes to the same part and re-uploading a part
-# replaces it, so the last upload that landed holds the commit's current
-# gate verdict: exit 0 clears the flag, exit 3 sets it, and any other exit
-# leaves it alone.
+# One file, or a CLI older than v0.42.0: one upload per file. Every file of
+# one step goes to the same part and re-uploading a part replaces it, so
+# the last upload that landed holds the commit's current gate verdict:
+# exit 0 clears the flag, exit 3 sets it, and any other exit leaves it
+# alone.
 gate_failed=0
 for f in "${files[@]}"; do
   echo "uploading $f"

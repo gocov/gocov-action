@@ -17,7 +17,10 @@ inputs:
   files:
     description: >-
       Coverage profile file(s) to upload. Comma-separated, globs allowed
-      (e.g. "coverage.out" or "cover/*.out").
+      (e.g. "coverage.out" or "cover/*.out"). Several files are sent as one
+      upload and merged into one report, where a line any of them covers is
+      covered, so they must share a format; upload reports of different
+      formats in separate steps, each with its own part.
     required: true
   token:
     description: >-
@@ -65,7 +68,9 @@ inputs:
   version:
     description: >-
       gocov CLI version to download, as a gocov/gocov release tag. The
-      default is the version this action release was tested against.
+      default is the version this action release was tested against. A
+      version older than v0.42.0 uploads several files one at a time, so
+      only the last one counts, and the action warns about it.
     required: false
     default: v0.41.0
 
