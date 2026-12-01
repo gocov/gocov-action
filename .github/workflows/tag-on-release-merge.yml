@@ -9,6 +9,13 @@ name: tag-on-release-merge
 #
 # Only PRs actually labeled `release` do any of this; every other merge
 # is ignored.
+#
+# A change merged without the label waits for the next release. It writes
+# its changelog lines under `## Unreleased` at the top of CHANGELOG.md,
+# never under a version heading of its own: that heading would not be
+# tagged, and the next bump PR would write the same number again. The bump
+# PR moves the waiting lines under the version it cuts (gocov's
+# scripts/bump-wrapper.sh).
 
 on:
   pull_request:
