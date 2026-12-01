@@ -3,6 +3,13 @@
 ## 1.45.0
 
 - Pin gocov CLI v0.42.0 (was v0.41.0).
+- Several files in one step are now one upload, merged into one report: a
+  line any of them covers is covered. Each used to be its own upload,
+  replacing the one before, so only the last file counted. The files must
+  share a format; reports of different formats are separate steps, each
+  with its own part.
+- With a `version` older than v0.42.0 the files still go up one at a time,
+  and the action warns that only the last one counts.
 
 ## 1.44.0
 
