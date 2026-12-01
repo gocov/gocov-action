@@ -1,5 +1,8 @@
 # Changelog
 
+Changes merged since the last release wait under `## Unreleased`; the
+next release moves them under its version.
+
 ## 1.45.0
 
 - Pin gocov CLI v0.42.0 (was v0.41.0).
