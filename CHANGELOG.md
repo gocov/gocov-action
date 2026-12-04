@@ -3,6 +3,10 @@
 Changes merged since the last release wait under `## Unreleased`; the
 next release moves them under its version.
 
+## 1.47.0
+
+- Pin gocov CLI v0.44.0 (was v0.43.0).
+
 ## 1.46.0
 
 - Pin gocov CLI v0.43.0 (was v0.42.0).
