@@ -3,8 +3,9 @@
 Changes merged since the last release wait under `## Unreleased`; the
 next release moves them under its version.
 
-## Unreleased
+## 1.48.0
 
+- Pin gocov CLI v0.45.0 (was v0.44.0).
 - New `test-results` input: JUnit XML reports (comma-separated, globs
   allowed) uploaded with `gocov upload-tests` after the coverage, with the
   same token and part, for the slowest tests on the repo page. A
