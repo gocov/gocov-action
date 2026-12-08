@@ -225,7 +225,7 @@ JUnit XML your test runner writes. Name the report and the action uploads it
 after the coverage, in the same step:
 
 ```yaml
-- run: go run gotest.tools/gotestsum@latest --junitfile junit.xml -- -coverprofile=coverage.out ./...
+- run: go run gotest.tools/gotestsum@v1.13.0 --junitfile junit.xml -- -coverprofile=coverage.out ./...
 - uses: gocov/gocov-action@v1
   with:
     files: coverage.out

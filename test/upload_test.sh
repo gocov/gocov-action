@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Unit tests for upload.sh's auth, soft-mode and gate logic. A stub `gocov`
-# on PATH stands in for the CLI, its exit code driven by $FAKE_GOCOV_EXIT and
-# its `gocov version` by $FAKE_GOCOV_VERSION, so the cases exercise which
+# Unit tests for upload.sh's auth, soft-mode and gate logic, and for
+# upload-tests.sh, the test-results step. A stub `gocov` on PATH stands in
+# for the CLI, its exit code driven by $FAKE_GOCOV_EXIT and its
+# `gocov version` by $FAKE_GOCOV_VERSION, so the cases exercise which
 # credential path upload.sh picks, whether several files go in one call or
-# one per file, and whether a failure fails the build.
+# one per file, whether a failure fails the build, and that the test results
+# never do.
 # Run: bash test/upload_test.sh
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 UPLOAD="$PWD/upload.sh"
+TESTS="$PWD/upload-tests.sh"
 
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
@@ -15,7 +18,9 @@ trap 'rm -rf "$scratch"' EXIT
 bin="$scratch/bin"
 mkdir -p "$bin"
 # `gocov version` prints "gocov $FAKE_GOCOV_VERSION", or fails when that is
-# "fail". Any other call is recorded (with the token it saw in the
+# "fail". `gocov upload-tests -h` succeeds, as on a CLI that has the
+# command, unless $FAKE_GOCOV_NO_TESTS is 1. Any other call is recorded
+# (with the token, server, part and uploader kind it saw in the
 # environment) and exits with the code the case asked for:
 # $FAKE_GOCOV_EXIT_<last arg> (a.out reads FAKE_GOCOV_EXIT_a_out), else
 # $FAKE_GOCOV_EXIT, so per-file cases can fail one upload and not the other.
@@ -26,33 +31,47 @@ if [ "$1" = version ]; then
   echo "gocov $FAKE_GOCOV_VERSION"
   exit 0
 fi
+if [ "$1" = upload-tests ] && [ "${2:-}" = -h ]; then
+  [ "${FAKE_GOCOV_NO_TESTS:-}" != 1 ] || exit 1
+  exit 0
+fi
+echo "GOCOV_ENV server=${GOCOV_SERVER:-<none>} part=${GOCOV_PART:-<none>} kind=${GOCOV_UPLOADER_KIND:-<none>}"
 echo "GOCOV_CALLED token=${GOCOV_TOKEN:-<none>} args=$*"
 file="${*: -1}"
 var="FAKE_GOCOV_EXIT_${file//[^A-Za-z0-9]/_}"
 exit "${!var:-${FAKE_GOCOV_EXIT:-0}}"
 FAKE
 chmod +x "$bin/gocov"
+mkdir -p "$scratch/reports/unit" "$scratch/reports/e2e" "$scratch/my dir"
 for f in cov.out a.out b.out; do printf 'mode: atomic\n' >"$scratch/$f"; done
+for f in junit.xml a.xml reports/unit/x.xml reports/e2e/y.xml "my dir/c.xml"; do
+  printf '<testsuites/>\n' >"$scratch/$f"
+done
 
 fails=0
 OUT=""
 
-# reset clears every input upload.sh reads, then sets the ones the action
-# always provides, at their defaults. Each case sets the rest before calling
-# run; CASE_FILES overrides the files input, which is otherwise cov.out. The
-# stub CLI is the pinned v0.41.0, which takes one file per call, unless a
-# case sets FAKE_GOCOV_VERSION.
+# reset clears every input upload.sh and upload-tests.sh read, then sets the
+# ones the action always provides, at their defaults. Each case sets the
+# rest before calling run, which runs $SCRIPT, upload.sh unless the case
+# sets it; CASE_FILES overrides the files input, which is otherwise cov.out,
+# and the test-results input, otherwise junit.xml. The stub CLI is the
+# pinned v0.41.0, which takes one file per call, unless a case sets
+# FAKE_GOCOV_VERSION.
 reset() {
   unset GOCOV_TOKEN GITHUB_EVENT_NAME FAKE_GOCOV_EXIT GOCOV_SKIP_UPLOAD \
     ACTIONS_ID_TOKEN_REQUEST_TOKEN ACTIONS_ID_TOKEN_REQUEST_URL GOCOV_INPUT_IGNORE \
-    CASE_FILES FAKE_GOCOV_EXIT_a_out FAKE_GOCOV_EXIT_b_out
+    CASE_FILES FAKE_GOCOV_EXIT_a_out FAKE_GOCOV_EXIT_b_out FAKE_GOCOV_NO_TESTS
   export GOCOV_FAIL_ON_ERROR=true GOCOV_FAIL_ON_GATE=false \
-    GOCOV_SERVER=https://gocov.example GOCOV_PART='' FAKE_GOCOV_VERSION=v0.41.0
+    GOCOV_SERVER=https://gocov.example GOCOV_PART='' FAKE_GOCOV_VERSION=v0.41.0 \
+    GOCOV_UPLOADER_KIND=action
+  SCRIPT=$UPLOAD
 }
 
 run() { # run <expected-exit> <description>
   local want=$1 desc=$2 rc
-  OUT=$(cd "$scratch" && PATH="$bin:$PATH" GOCOV_FILES="${CASE_FILES:-cov.out}" bash "$UPLOAD" 2>&1)
+  OUT=$(cd "$scratch" && PATH="$bin:$PATH" GOCOV_FILES="${CASE_FILES:-cov.out}" \
+    GOCOV_TEST_RESULTS="${CASE_FILES:-junit.xml}" bash "$SCRIPT" 2>&1)
   rc=$?
   if [ "$rc" != "$want" ]; then
     echo "FAIL: $desc: exit $rc, want $want"
@@ -307,8 +326,64 @@ run 3 "new CLI: failed gate fails a fork tokenless build too"
 has "coverage gate failed"
 lacks "did not land"
 
+# --- upload-tests.sh, the test-results step: it must exit 0 whatever happens.
+reset
+SCRIPT=$TESTS
+export GOCOV_TOKEN=secret GOCOV_PART=backend
+run 0 "test results: one call, with the token, server, part and uploader kind"
+calls 1
+has "uploading test results: junit.xml"
+has "GOCOV_ENV server=https://gocov.example part=backend kind=action"
+has "GOCOV_CALLED token=secret args=upload-tests junit.xml"
+lacks "::warning"
+
+# Without a token the CLI picks OIDC or tokenless by itself, as for the
+# coverage upload.
+reset
+SCRIPT=$TESTS
+run 0 "test results without a token: the CLI is run without one"
+has "GOCOV_CALLED token=<none> args=upload-tests junit.xml"
+
+reset
+SCRIPT=$TESTS
+export GOCOV_TOKEN=secret CASE_FILES=' a.xml ,reports/*/*.xml, missing/*.xml,my dir/c.xml'
+run 0 "test results: comma-separated globs, trimmed, a space in a path, one call"
+calls 1
+has "args=upload-tests a.xml reports/e2e/y.xml reports/unit/x.xml my dir/c.xml"
+has "::warning title=gocov::no test-results files match 'missing/*.xml'"
+
+reset
+SCRIPT=$TESTS
+export GOCOV_TOKEN=secret CASE_FILES='nope/*.xml'
+run 0 "test results: nothing matched is a warning, and no upload"
+calls 0
+has "::warning title=gocov::no test results matched: nope/*.xml"
+
+reset
+SCRIPT=$TESTS
+export GOCOV_TOKEN=secret FAKE_GOCOV_EXIT=1
+run 0 "test results: a failed upload only warns"
+calls 1
+has "::warning title=gocov::the test-results upload failed (see above); test results never fail the job"
+
+reset
+SCRIPT=$TESTS
+export GOCOV_TOKEN=secret FAKE_GOCOV_NO_TESTS=1 FAKE_GOCOV_VERSION=v0.44.0
+run 0 "test results: a CLI without upload-tests is named in a warning, and no upload"
+calls 0
+has "::warning title=gocov::gocov v0.44.0 has no upload-tests command, so the test results were not uploaded"
+has "or set 'version'"
+
+reset
+SCRIPT=$TESTS
+export GOCOV_TOKEN=secret GOCOV_SKIP_UPLOAD=1
+run 0 "test results: an install that failed softly skips them too"
+calls 0
+has "skipping the test-results upload"
+lacks "::warning"
+
 if [ "$fails" -ne 0 ]; then
   echo "$fails assertion(s) failed"
   exit 1
 fi
-echo "all upload.sh tests passed"
+echo "all upload.sh and upload-tests.sh tests passed"

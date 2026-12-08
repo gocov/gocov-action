@@ -21,11 +21,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - run: shellcheck install.sh upload.sh upload-tests.sh scripts/check-pins.sh test/upload_test.sh test/upload_tests_test.sh
-      - name: upload.sh unit tests
+      - run: shellcheck install.sh globs.sh upload.sh upload-tests.sh scripts/check-pins.sh test/upload_test.sh
+      - name: upload.sh and upload-tests.sh unit tests
         run: bash test/upload_test.sh
-      - name: upload-tests.sh unit tests
-        run: bash test/upload_tests_test.sh
       - name: Check version pins agree
         run: ./scripts/check-pins.sh
       # The workflows themselves, as in gocov: actionlint for mistakes
