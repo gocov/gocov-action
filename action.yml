@@ -1,7 +1,8 @@
 # Composite action (not Docker): downloads the pinned gocov CLI release
 # binary, verifies its sha256 against the release's checksums.txt, and runs
-# `gocov upload`. Repo/commit/branch/PR detection lives in the CLI, which
-# reads the GitHub Actions environment — this action only installs and runs.
+# `gocov upload` — then, when test-results is set, `gocov upload-tests`.
+# Repo/commit/branch/PR detection lives in the CLI, which reads the GitHub
+# Actions environment — this action only installs and runs.
 name: gocov coverage upload
 author: gocov
 description: >-
@@ -48,6 +49,16 @@ inputs:
       "cmd/preview/**,*_mock.go").
     required: false
     default: ""
+  test-results:
+    description: >-
+      JUnit XML test report(s) to upload after the coverage, for the slowest
+      tests on the repo page. Comma-separated, globs allowed (e.g.
+      "junit.xml" or "target/surefire-reports/TEST-*.xml"). Sent with the
+      same token and part as the coverage, as one upload. A test-results
+      upload that fails only warns: it never fails the job, whatever
+      fail-on-error says.
+    required: false
+    default: ""
   server:
     description: gocov server URL. Override when self-hosting.
     required: false
@@ -80,6 +91,7 @@ runs:
     # Inputs are passed via env, never interpolated into the script text,
     # so input values cannot inject shell.
     - name: Install gocov CLI
+      id: install
       shell: bash
       env:
         GOCOV_VERSION: ${{ inputs.version }}
@@ -105,3 +117,20 @@ runs:
         # v0.11.0+; older CLIs ignore it.
         GOCOV_UPLOADER_KIND: action
       run: bash "$GITHUB_ACTION_PATH/upload.sh"
+
+    # After the coverage upload whatever came of it — a failed upload or a
+    # failed gate fails the step above, hence !cancelled() — but only with
+    # a CLI to run: an install that failed outright leaves nothing to run,
+    # and one that failed softly is skipped by the script itself. The step
+    # always exits 0 (upload-tests.sh), so the job ends as it would without
+    # the input.
+    - name: Upload test results
+      if: ${{ !cancelled() && inputs.test-results != '' && steps.install.outcome == 'success' }}
+      shell: bash
+      env:
+        GOCOV_TEST_RESULTS: ${{ inputs.test-results }}
+        GOCOV_TOKEN: ${{ inputs.token }}
+        GOCOV_SERVER: ${{ inputs.server }}
+        GOCOV_PART: ${{ inputs.part }}
+        GOCOV_UPLOADER_KIND: action
+      run: bash "$GITHUB_ACTION_PATH/upload-tests.sh"
