@@ -53,26 +53,10 @@ else
   echo "::add-mask::$GOCOV_TOKEN"
 fi
 
-# globstar is a bash >= 4 feature; without it "**" still matches one level
-# as "*", so degrade silently rather than erroring on old bash.
-shopt -s nullglob
-shopt -s globstar 2>/dev/null || true
-
-files=()
-IFS=',' read -ra patterns <<<"$GOCOV_FILES"
-for pat in "${patterns[@]}"; do
-  # trim surrounding whitespace
-  pat="${pat#"${pat%%[![:space:]]*}"}"
-  pat="${pat%"${pat##*[![:space:]]}"}"
-  [ -n "$pat" ] || continue
-  # shellcheck disable=SC2206 # unquoted on purpose: glob expansion
-  matched=($pat)
-  if [ ${#matched[@]} -eq 0 ]; then
-    echo "::warning title=gocov::no files match '$pat'"
-    continue
-  fi
-  files+=("${matched[@]}")
-done
+# shellcheck source=globs.sh
+source "${GITHUB_ACTION_PATH:-$(dirname "${BASH_SOURCE[0]}")}/globs.sh"
+expand_globs files "$GOCOV_FILES"
+files=("${matches[@]}")
 [ ${#files[@]} -gt 0 ] || fail "no coverage files matched: $GOCOV_FILES"
 
 args=()

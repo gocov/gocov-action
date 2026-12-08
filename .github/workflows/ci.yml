@@ -21,8 +21,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - run: shellcheck install.sh upload.sh scripts/check-pins.sh test/upload_test.sh
-      - name: upload.sh unit tests
+      - run: shellcheck install.sh globs.sh upload.sh upload-tests.sh scripts/check-pins.sh test/upload_test.sh
+      - name: upload.sh and upload-tests.sh unit tests
         run: bash test/upload_test.sh
       - name: Check version pins agree
         run: ./scripts/check-pins.sh
@@ -69,17 +69,23 @@ jobs:
         with:
           go-version: stable
 
-      - name: Generate coverage
+      # gotestsum runs the same `go test` and also writes its results as
+      # JUnit XML, for the test-results input.
+      - name: Generate coverage and test results
         working-directory: selftest
-        run: go test -coverprofile=coverage.out ./...
+        run: go run gotest.tools/gotestsum@v1.13.0 --junitfile junit.xml -- -coverprofile=coverage.out ./...
 
       # Each runner uploads the same selftest profile as its own part, which
       # exercises the `part` input on every OS; the server merges the four
       # into the commit's report (without parts they replaced one another).
+      # The test results go up after it with the same part, through the
+      # action's own step for them, whose condition only a real run can
+      # check.
       - name: Upload with the action
         if: ${{ env.HAVE_GOCOV_TOKEN == 'true' }}
         uses: ./
         with:
           files: selftest/coverage.out
+          test-results: selftest/junit.xml
           part: ${{ matrix.name }}
           token: ${{ secrets.GOCOV_TOKEN }}

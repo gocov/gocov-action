@@ -109,6 +109,7 @@ the fork's job like any other.
 | `token`         | no       | —                       | gocov upload token, from a `GOCOV_TOKEN` secret. Leave it unset to upload via [OIDC](#uploading-without-a-token-oidc) (grant `id-token: write`) on your own builds; fork `pull_request` runs upload [tokenless](#pull-requests-from-forks). |
 | `part`          | no       | —                       | Label for this upload when coverage is split across jobs; the server merges parts for the same commit — see [Several jobs per commit](#several-jobs-per-commit-part). |
 | `ignore`        | no       | —                       | Glob patterns for files to leave out of the report (`cmd/preview/**,*_mock.go`), on top of the repo's own settings — see [Ignoring files](#ignoring-files-ignore). |
+| `test-results`  | no       | —                       | JUnit XML test report(s) to upload after the coverage, for the slowest tests on the repo page. Comma-separated, globs allowed (`junit.xml`, `target/surefire-reports/TEST-*.xml`). Never fails the job — see [Test results](#test-results-test-results). |
 | `server`        | no       | `https://app.gocov.dev` | gocov server URL; override when self-hosting. |
 | `fail-on-error` | no       | `true`                  | Fail the workflow when install/upload fails. Set `false` to only warn. We default to honest failures — flip this if you'd rather never block CI on coverage upload. |
 | `fail-on-gate`  | no       | `false`                 | Fail the workflow, with exit status 3, when the commit fails its [coverage gate](https://docs.gocov.dev/coverage-gate/). Independent of `fail-on-error` — see [Failing the job on the gate](#failing-the-job-on-the-gate-fail-on-gate). |
@@ -216,6 +217,29 @@ Patterns are globs in the `.gitignore` spirit, matched against the paths in
 the report (for Go profiles the module path is stripped first). They add to
 whatever the repository's **Ignored files** setting already lists. Syntax and
 details: [Ignoring files](https://docs.gocov.dev/ignoring-files/).
+
+## Test results (`test-results`)
+
+gocov also lists the slowest tests of each branch on the repo page, from the
+JUnit XML your test runner writes. Name the report and the action uploads it
+after the coverage, in the same step:
+
+```yaml
+- run: go run gotest.tools/gotestsum@v1.13.0 --junitfile junit.xml -- -coverprofile=coverage.out ./...
+- uses: gocov/gocov-action@v1
+  with:
+    files: coverage.out
+    test-results: junit.xml
+```
+
+Several reports (Maven's `target/surefire-reports/TEST-*.xml`, say) go up as
+one upload, under the step's `part`. The upload authenticates as the coverage
+upload does — token, OIDC or tokenless — and goes ahead even when that one
+failed or the gate did. Test results never fail the job: a report that is
+missing, an upload that is refused or a `version` too old for them each only
+warn, whatever `fail-on-error` says. How each test runner writes JUnit XML,
+and what the repo page shows:
+[Slowest tests](https://docs.gocov.dev/test-results/).
 
 ## Failing the job on the gate (`fail-on-gate`)
 
