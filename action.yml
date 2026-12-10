@@ -83,7 +83,7 @@ inputs:
       version older than v0.42.0 uploads several files one at a time, so
       only the last one counts, and the action warns about it.
     required: false
-    default: v0.45.0
+    default: v0.45.1
 
 runs:
   using: composite
